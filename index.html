@@ -1,0 +1,1903 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>축구 감독 마스터 3D ⚽ 리얼 전술 보드 & 경기 지휘</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js 3D 엔진 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f0fdf4;
+            color: #1e293b;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow-x: hidden;
+        }
+        .title-font {
+            font-family: 'Jua', sans-serif;
+        }
+        /* 3D 스타디움 캔버스 컨테이너 */
+        #stadium-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            max-height: 470px;
+            border-radius: 1.5rem;
+            overflow: hidden;
+            border: 4px solid #ffffff;
+            box-shadow: 0 14px 32px rgba(22, 101, 52, 0.25);
+            touch-action: none;
+            background: #166534;
+        }
+        canvas#three-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+        }
+        canvas#three-canvas:active {
+            cursor: grabbing;
+        }
+        .btn-3d {
+            transition: all 0.1s;
+            box-shadow: 0 5px 0 #15803d;
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #15803d;
+        }
+        .btn-amber-3d {
+            transition: all 0.1s;
+            box-shadow: 0 4px 0 #b45309;
+        }
+        .btn-amber-3d:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #b45309;
+        }
+        .btn-dpad {
+            transition: all 0.08s;
+            box-shadow: 0 4px 0 #94a3b8;
+        }
+        .btn-dpad:active, .btn-dpad.active-key {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #94a3b8;
+            background-color: #bbf7d0;
+            border-color: #22c55e;
+        }
+        input[type="radio"]:checked + label {
+            background-color: #16a34a;
+            color: white;
+            border-color: #15803d;
+            transform: scale(1.02);
+            box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.85); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+    <!-- 상단 헤더 & 전면 감독 카메라 -->
+    <header class="bg-white shadow-sm border-b-2 border-green-200 px-4 py-2.5 flex items-center justify-between sticky top-0 z-30">
+        <div class="flex items-center gap-2.5">
+            <span class="text-3xl sm:text-4xl">🏟️</span>
+            <div>
+                <h1 class="title-font text-2xl sm:text-3xl text-green-700 tracking-wide">축구 감독 마스터 3D</h1>
+                <p class="text-xs sm:text-sm text-slate-500 font-bold">3D 입체 전술 보드 · 포메이션 · 실시간 지휘 시뮬레이션</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <!-- 전면 카메라 영상 (playsinline, muted 필수 적용) -->
+            <div id="camera-container" class="hidden relative w-14 h-14 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-3 border-green-500 shadow-md bg-slate-800">
+                <video id="coach-cam" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
+                <span class="absolute bottom-0 inset-x-0 bg-green-600/85 text-white text-[10px] text-center font-bold py-0.5">감독님 LIVE</span>
+            </div>
+            <button id="toggle-cam-btn" onclick="toggleCamera()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-3 rounded-xl text-sm sm:text-base border border-slate-300 flex items-center gap-1 cursor-pointer">
+                <span>📷</span> <span id="cam-btn-text">감독 캠 켜기</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="flex-grow container mx-auto max-w-6xl p-3 sm:p-5 flex flex-col justify-center">
+
+        <!-- 1. 시작 및 옵션 설정 화면 -->
+        <section id="setup-screen" class="bg-white rounded-3xl shadow-xl p-5 sm:p-8 border-2 border-green-100 space-y-6">
+            <div class="text-center space-y-2">
+                <span class="inline-block bg-emerald-100 text-emerald-800 font-bold px-4 py-1 rounded-full text-sm sm:text-base">🎮 3D 입체 전술 보드 & 리얼 경기 지휘</span>
+                <h2 class="title-font text-3xl sm:text-4xl text-slate-800">3D 스타디움에서 직접 전술을 그리세요!</h2>
+                <p class="text-slate-600 text-base sm:text-lg">포메이션을 고르고, 3D 선수를 끌어 배치한 뒤, 패스·침투 화살표를 그려 재생해 보세요!</p>
+            </div>
+
+            <!-- 옵션 1: 훈련 주제 -->
+            <div class="space-y-2">
+                <h3 class="font-black text-lg sm:text-xl text-green-700 flex items-center gap-2">
+                    <span>📋</span> 1. 훈련할 감독 역량 주제를 선택하세요
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <input type="radio" name="topic" id="topic-all" value="all" class="hidden" checked>
+                        <label for="topic-all" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            🌟 종합 명장 코스 (전술 + 교체 + 리더십)
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="topic" id="topic-tactics" value="tactics" class="hidden">
+                        <label for="topic-tactics" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            ♟️ 포메이션 & 패스 동선 전술
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="topic" id="topic-crisis" value="crisis" class="hidden">
+                        <label for="topic-crisis" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            🔄 선수 교체 & 위기 수비 차단
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="topic" id="topic-leadership" value="leadership" class="hidden">
+                        <label for="topic-leadership" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            🤝 멘탈 케어 & 팀워크 연결
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 옵션 2: 피드백 방식 -->
+            <div class="space-y-2">
+                <h3 class="font-black text-lg sm:text-xl text-green-700 flex items-center gap-2">
+                    <span>💬</span> 2. 작전 결과 피드백 방식은?
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <input type="radio" name="feedback" id="fb-detail" value="detail" class="hidden" checked>
+                        <label for="fb-detail" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            📖 수석 코치의 3D 전술 분석 해설 보기
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="feedback" id="fb-fast" value="fast" class="hidden">
+                        <label for="fb-fast" class="block p-3.5 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-base sm:text-lg text-center transition">
+                            ⚡ 즉시 결과 음성 알림 & 빠른 진행
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 옵션 3: 난이도 및 시간 -->
+            <div class="space-y-2">
+                <h3 class="font-black text-lg sm:text-xl text-green-700 flex items-center gap-2">
+                    <span>⏱️</span> 3. 난이도와 작전 지시 시간을 선택하세요
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <input type="radio" name="difficulty" id="diff-easy" value="easy" class="hidden" checked>
+                        <label for="diff-easy" class="block p-3 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-center transition">
+                            <div class="text-lg">🌱 유소년 리그</div>
+                            <div class="text-xs sm:text-sm font-normal opacity-80">5개 작전 / 시간 무제한</div>
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="difficulty" id="diff-normal" value="normal" class="hidden">
+                        <label for="diff-normal" class="block p-3 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-center transition">
+                            <div class="text-lg">🔥 K리그 프로 감독</div>
+                            <div class="text-xs sm:text-sm font-normal opacity-80">6개 작전 / 작전당 25초</div>
+                        </label>
+                    </div>
+                    <div>
+                        <input type="radio" name="difficulty" id="diff-hard" value="hard" class="hidden">
+                        <label for="diff-hard" class="block p-3 rounded-2xl border-2 border-slate-200 cursor-pointer font-bold text-center transition">
+                            <div class="text-lg">🏆 월드컵 결승전</div>
+                            <div class="text-xs sm:text-sm font-normal opacity-80">8개 작전 / 작전당 15초</div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3D 전술 보드 조작 안내 -->
+            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 text-amber-950 text-sm sm:text-base space-y-1">
+                <p class="font-black text-base sm:text-lg">🕹️ 3D 전술 보드 & 실시간 지휘 방법</p>
+                <p>1️⃣ <strong>선수 드래그 & 포메이션:</strong> 3D 필드 위 파란 선수를 마우스(손가락)로 끌어 전술 구역이나 벤치에 배치하세요!</p>
+                <p>2️⃣ <strong>패스·슛 화살표 그리기:</strong> <strong>[✏️ 전술 화살표 모드]</strong>로 패스·침투 경로를 그리거나, 공을 가진 선수를 드래그해 즉시 슛!</p>
+                <p>3️⃣ <strong>▶️ 작전 애니메이션 재생 & 방향키:</strong> 그린 전술을 재생하고, <strong>방향키(↑↓←→)</strong>로 캡틴을 직접 조종하세요!</p>
+            </div>
+
+            <button onclick="startGame()" class="w-full bg-green-600 hover:bg-green-500 text-white title-font text-2xl sm:text-3xl py-4 rounded-2xl btn-3d cursor-pointer">
+                휘슬! 3D 경기장 입장하기 🏟️
+            </button>
+        </section>
+
+        <!-- 2. 3D 입체 전술 보드 & 실시간 경기 지휘 화면 -->
+        <section id="game-screen" class="hidden flex-col gap-2.5">
+            <!-- 상단 실시간 중계 스코어보드 -->
+            <div class="bg-slate-900 text-white rounded-2xl px-4 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 border-b-4 border-green-500">
+                <div class="flex items-center gap-3">
+                    <span id="match-minute" class="bg-emerald-500 text-slate-950 font-black px-3 py-1 rounded-xl text-sm sm:text-base">전반 15분</span>
+                    <div class="flex items-center gap-2 font-black text-lg sm:text-2xl">
+                        <span class="text-blue-400">우리팀</span>
+                        <span id="our-goals" class="bg-slate-800 px-2.5 py-0.5 rounded-lg text-yellow-300">0</span>
+                        <span>:</span>
+                        <span id="opp-goals" class="bg-slate-800 px-2.5 py-0.5 rounded-lg text-rose-400">0</span>
+                        <span class="text-rose-400">상대팀</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <span class="text-xs sm:text-sm bg-slate-800 px-2.5 py-1 rounded-lg text-slate-300 font-bold" id="progress-badge">1 / 5</span>
+                    <span class="text-yellow-300 font-bold text-sm sm:text-lg">점수: <span id="score-display">0</span></span>
+                    <span id="timer-display" class="bg-slate-800 text-emerald-400 font-black px-3 py-1 rounded-xl text-sm sm:text-lg min-w-[68px] text-center">무제한</span>
+                </div>
+            </div>
+
+            <!-- 감독 전술 지시 배너 -->
+            <div class="bg-white border-3 border-yellow-400 rounded-2xl p-3 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <span id="mission-badge" class="bg-yellow-400 text-slate-950 font-black px-3 py-1 rounded-xl text-xs sm:text-sm shrink-0">⚡ 전술 지시</span>
+                    <div>
+                        <h3 id="mission-title" class="font-black text-base sm:text-xl text-slate-900 leading-snug">미션 제목</h3>
+                        <p id="mission-hint" class="text-xs sm:text-sm text-green-700 font-bold mt-0.5">힌트 설명</p>
+                    </div>
+                </div>
+
+                <!-- 전술 보드 상단 툴바: 카메라 시점 + 포메이션 프리셋 + 초기화 -->
+                <div class="flex flex-wrap items-center gap-1.5 self-end md:self-center">
+                    <button onclick="cycleCameraView()" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold px-2.5 py-1.5 rounded-xl text-xs sm:text-sm border border-indigo-300 cursor-pointer">
+                        🎥 시점: <span id="camera-view-label">중계 3D뷰</span>
+                    </button>
+                    <button onclick="applyFormation('433')" class="bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold px-2 py-1.5 rounded-xl text-xs border border-blue-200 cursor-pointer">4-3-3</button>
+                    <button onclick="applyFormation('442')" class="bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold px-2 py-1.5 rounded-xl text-xs border border-blue-200 cursor-pointer">4-4-2</button>
+                    <button onclick="resetCurrentSituation()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1.5 rounded-xl text-xs sm:text-sm border border-slate-300 cursor-pointer">
+                        🔄 초기화
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3D 입체 스타디움 캔버스 -->
+            <div id="stadium-wrapper">
+                <canvas id="three-canvas"></canvas>
+
+                <!-- 실시간 감독 터치라인 샤우팅 말풍선 (상황별 감독 말투 표시) -->
+                <div id="coach-shout-banner" class="hidden absolute bottom-3 left-1/2 transform -translate-x-1/2 bg-slate-900/90 text-yellow-300 border-2 border-yellow-400 px-4 py-2 rounded-2xl shadow-2xl z-20 flex items-center gap-2 max-w-[92%] animate-pop">
+                    <span class="text-xl sm:text-2xl">📢</span>
+                    <span id="coach-shout-text" class="font-black text-sm sm:text-lg tracking-tight whitespace-nowrap overflow-hidden text-ellipsis">"라인 올려! 전원 압박!"</span>
+                </div>
+
+                <!-- 캔버스 좌측 상단: 전술 도구 모드 전환 오버레이 (TacticsBoard 스타일) -->
+                <div class="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
+                    <button id="tool-move" onclick="setBoardTool('move')" class="bg-green-600 text-white font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-md border-2 border-white cursor-pointer">
+                        ✋ 직접 지시 (달리기 / 패스·슛)
+                    </button>
+                    <button id="tool-arrow" onclick="setBoardTool('arrow')" class="bg-white/95 text-slate-800 font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-md border-2 border-slate-300 cursor-pointer">
+                        ✏️ 연계 작전 그리기
+                    </button>
+                    <button id="tool-cone" onclick="setBoardTool('cone')" class="bg-white/95 text-slate-800 font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-md border-2 border-slate-300 cursor-pointer">
+                        ⚠️ 전술 마커
+                    </button>
+                </div>
+
+                <!-- 캔버스 우측 상단: 작전 애니메이션 재생 버튼 -->
+                <div class="absolute top-3 right-3 z-10">
+                    <button onclick="playTacticalAnimation()" class="btn-amber-3d bg-amber-400 hover:bg-amber-300 text-slate-950 font-black px-3.5 py-2 rounded-xl text-xs sm:text-base border-2 border-white flex items-center gap-1.5 cursor-pointer">
+                        <span>▶️</span> <span>그린 작전 실행!</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 실시간 팀 전술 명령 바 (감독이 팀 전체에 외치는 실시간 지시) -->
+            <div class="bg-slate-800 rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-md border border-slate-700">
+                <span class="text-white font-black text-xs sm:text-sm px-2">🗣️ 벤치 작전 외치기:</span>
+                <button onclick="commandTeamTactic('attack')" id="tac-attack" class="bg-rose-600 hover:bg-rose-500 text-white font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm border border-rose-300 cursor-pointer transition">
+                    🔥 전원 공격 압박!
+                </button>
+                <button onclick="commandTeamTactic('through')" id="tac-through" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm border border-amber-200 cursor-pointer transition">
+                    ⚡ 뒷공간 스루패스!
+                </button>
+                <button onclick="commandTeamTactic('defend')" id="tac-defend" class="bg-blue-600 hover:bg-blue-500 text-white font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm border border-blue-300 cursor-pointer transition">
+                    🛡️ 전원 수비 복귀!
+                </button>
+                <button onclick="commandTeamTactic('cheer')" id="tac-cheer" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-xl text-xs sm:text-sm border border-emerald-300 cursor-pointer transition">
+                    👏 기합 & 집중 외치기!
+                </button>
+            </div>
+
+            <!-- 하단 조종 패널: 방향키 패드 + 패스/슛 액션 -->
+            <div class="bg-white rounded-3xl p-3 sm:p-4 shadow-md border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div class="text-center sm:text-left space-y-1">
+                    <p class="font-black text-slate-800 text-sm sm:text-base">🕹️ 리얼 벤치 지휘 가이드</p>
+                    <p class="text-xs sm:text-sm text-slate-600">
+                        • <strong>선수를 드래그</strong>하면 그 선수가 실제로 <strong>전력 질주(스프린트)</strong>하여 뛰어가고, 공을 가진 선수를 당기면 <strong>패스·슈팅</strong>!<br>
+                        • 위의 <strong>[🗣️ 벤치 작전 외치기]</strong>를 누르면 감독님 목소리와 함께 11명 AI가 즉시 움직입니다!<br>
+                        • <strong>방향키(↑↓←→)</strong>로 하얀 링 주장을 직접 조종하고 <strong>[패스 / 슛!]</strong>으로 마무리하세요!
+                    </p>
+                </div>
+
+                <!-- 대형 방향키 터치 패드 + 패스/슛 버튼 -->
+                <div class="flex items-center gap-3 shrink-0">
+                    <div class="grid grid-cols-3 gap-1.5 w-36 sm:w-44">
+                        <div></div>
+                        <button id="pad-up" onpointerdown="setVirtualKey('ArrowUp', true)" onpointerup="setVirtualKey('ArrowUp', false)" onpointerleave="setVirtualKey('ArrowUp', false)" class="btn-dpad bg-slate-100 border-2 border-slate-300 rounded-xl h-11 sm:h-13 flex items-center justify-center text-xl font-black cursor-pointer">⬆️</button>
+                        <div></div>
+                        <button id="pad-left" onpointerdown="setVirtualKey('ArrowLeft', true)" onpointerup="setVirtualKey('ArrowLeft', false)" onpointerleave="setVirtualKey('ArrowLeft', false)" class="btn-dpad bg-slate-100 border-2 border-slate-300 rounded-xl h-11 sm:h-13 flex items-center justify-center text-xl font-black cursor-pointer">⬅️</button>
+                        <button id="pad-down" onpointerdown="setVirtualKey('ArrowDown', true)" onpointerup="setVirtualKey('ArrowDown', false)" onpointerleave="setVirtualKey('ArrowDown', false)" class="btn-dpad bg-slate-100 border-2 border-slate-300 rounded-xl h-11 sm:h-13 flex items-center justify-center text-xl font-black cursor-pointer">⬇️</button>
+                        <button id="pad-right" onpointerdown="setVirtualKey('ArrowRight', true)" onpointerup="setVirtualKey('ArrowRight', false)" onpointerleave="setVirtualKey('ArrowRight', false)" class="btn-dpad bg-slate-100 border-2 border-slate-300 rounded-xl h-11 sm:h-13 flex items-center justify-center text-xl font-black cursor-pointer">➡️</button>
+                    </div>
+
+                    <button onpointerdown="triggerQuickAction()" class="btn-3d bg-green-600 hover:bg-green-500 text-white rounded-2xl px-4 h-24 sm:h-28 flex flex-col items-center justify-center font-black text-base sm:text-lg cursor-pointer">
+                        <span class="text-2xl sm:text-3xl mb-1">👟</span>
+                        <span>패스 / 슛!</span>
+                        <span class="text-[11px] font-normal opacity-90">(스페이스바)</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. 경기 종료 결과 리포트 화면 -->
+        <section id="result-screen" class="hidden bg-white rounded-3xl shadow-xl p-6 sm:p-8 border-2 border-green-200 space-y-6">
+            <div class="text-center space-y-2">
+                <div class="text-5xl sm:text-6xl mb-2" id="result-trophy">🏆</div>
+                <h2 class="title-font text-3xl sm:text-4xl text-green-700">휘슬! 90분 3D 경기 종료 리포트</h2>
+                <p id="result-comment" class="text-lg sm:text-xl font-bold text-slate-600">훌륭한 경기 지휘였습니다!</p>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 sm:gap-4 bg-green-50 p-4 sm:p-5 rounded-2xl border-2 border-green-200 text-center">
+                <div>
+                    <p class="text-xs sm:text-base font-bold text-slate-500">최종 스코어</p>
+                    <p class="title-font text-2xl sm:text-4xl text-slate-800 mt-1"><span id="final-match-score">3 : 0</span></p>
+                </div>
+                <div class="border-x-2 border-green-200">
+                    <p class="text-xs sm:text-base font-bold text-slate-500">감독 평가 점수</p>
+                    <p class="title-font text-2xl sm:text-4xl text-green-600 mt-1"><span id="final-score">0</span>점</p>
+                </div>
+                <div>
+                    <p class="text-xs sm:text-base font-bold text-slate-500">성공한 작전</p>
+                    <p class="title-font text-2xl sm:text-4xl text-blue-600 mt-1"><span id="final-correct">0</span> / <span id="final-total">5</span></p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <h3 class="font-black text-xl text-slate-800 flex items-center gap-2">
+                    <span>📝</span> 다시 복습할 경기 장면 (실패한 작전 목록)
+                </h3>
+                <div id="wrong-list" class="space-y-3 max-h-80 overflow-y-auto pr-1"></div>
+            </div>
+
+            <button onclick="resetToSetup()" class="w-full bg-green-600 hover:bg-green-500 text-white title-font text-2xl sm:text-3xl py-4 rounded-2xl btn-3d cursor-pointer">
+                다시 경기하기 🔄
+            </button>
+        </section>
+
+    </main>
+
+    <!-- 피드백 모달 팝업 -->
+    <div id="feedback-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border-4 border-green-400 text-center space-y-5 animate-pop">
+            <div id="fb-icon" class="text-6xl">⚽</div>
+            <h3 id="fb-title" class="title-font text-3xl sm:text-4xl text-green-600">야르~! 작전 대성공!</h3>
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-left space-y-2">
+                <p class="text-sm font-bold text-green-700">💡 수석 코치의 3D 전술 하이라이트 분석:</p>
+                <p id="fb-explanation" class="text-base sm:text-lg text-slate-700 font-medium leading-relaxed">설명 텍스트</p>
+            </div>
+            <button onclick="nextMission()" class="w-full bg-green-600 hover:bg-green-500 text-white title-font text-2xl py-3.5 rounded-2xl btn-3d cursor-pointer">
+                다음 3D 전술 상황으로 ➡️
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 감독 역량별 3D 전술 보드 & 실시간 경기 미션 데이터
+        // ==========================================
+        // 좌표계: 경기장 가로 X (-50 ~ +50), 세로 Z (-32 ~ +32). 왼쪽(-50) 우리 골대, 오른쪽(+50) 상대 골대
+        const MISSIONS_3D = [
+            {
+                id: 1,
+                topic: "tactics",
+                minute: "전반 16분",
+                badge: "♟️ 침투 동선 & 스루패스",
+                title: "오른쪽 측면 윙어를 노란 침투 구역으로 이동시킨 뒤 스루패스 & 골!",
+                hint: "7번 선수를 노란 원으로 끌고 가거나 화살표를 그린 뒤, 10번 공을 7번에게 패스하고 골대로 슛하세요!",
+                type: "zone_and_score",
+                ballStart: { x: 8, z: 6 },
+                targetZone: { x: 30, z: 16, r: 7.5, label: "윙어 침투 공간" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "df1", num: "4", x: -16, z: -12, aiRole: "stay" },
+                    { id: "mf1", num: "10", x: 6, z: 6, controlled: true, aiRole: "stay" },
+                    { id: "rw", num: "7", x: 10, z: 22, aiRole: "stay" },
+                    { id: "st", num: "9", x: 24, z: -5, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rdf1", num: "5", x: 24, z: 14, aiRole: "patrol_z", startZ: 14 },
+                    { id: "rdf2", num: "3", x: 32, z: -6, aiRole: "patrol_z", startZ: -6 }
+                ],
+                explanation: "밀집 수비를 깰 때는 측면 윙어가 수비 뒷공간(하프스페이스/측면)으로 빠르게 침투해 패스를 받아야 결정적인 찬스가 생깁니다!"
+            },
+            {
+                id: 2,
+                topic: "crisis",
+                minute: "후반 76분",
+                badge: "🔄 체력 방전 & 선수 교체",
+                title: "체력이 바닥난 6번 수비수(느림)를 사이드라인 교체 벤치로 끌어 교체하세요!",
+                hint: "터치라인 위 초록색 [교체 벤치 구역]으로 6번 선수를 마우스나 방향키로 이동시키세요!",
+                type: "substitution",
+                ballStart: { x: -8, z: -8 },
+                targetZone: { x: 0, z: -28, r: 7.5, label: "교체 벤치 구역" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "tired", num: "6", x: -10, z: -8, controlled: true, tired: true, aiRole: "stay" },
+                    { id: "mf", num: "8", x: 6, z: 10, aiRole: "stay" },
+                    { id: "st", num: "9", x: 22, z: 0, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rst", num: "11", x: 12, z: -12, aiRole: "patrol_z", startZ: -12 }
+                ],
+                explanation: "후반 막판 체력이 떨어진 수비수를 제때 교체해 주지 않으면 역습 한 번에 실점할 수 있습니다. 타이밍 맞는 교체는 감독의 핵심 능력입니다!"
+            },
+            {
+                id: 3,
+                topic: "tactics",
+                minute: "전반 38분",
+                badge: "🎯 프리킥 벽 피하기",
+                title: "상대 수비벽(빨간 3명)을 피해 감아차기 골을 터뜨리세요!",
+                hint: "공을 가진 10번 선수를 드래그하거나 화살표를 그려 수비벽 옆 빈 구석 골대로 슛하세요!",
+                type: "direct_score",
+                ballStart: { x: 20, z: 4 },
+                targetZone: null,
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "kicker", num: "10", x: 18, z: 4, controlled: true, aiRole: "stay" },
+                    { id: "st", num: "9", x: 32, z: -12, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: -4, aiRole: "gk_slow" },
+                    { id: "wall1", num: "4", x: 31, z: 1, aiRole: "wall" },
+                    { id: "wall2", num: "5", x: 31, z: 4, aiRole: "wall" },
+                    { id: "wall3", num: "6", x: 31, z: 7, aiRole: "wall" }
+                ],
+                explanation: "프리킥 상황에서는 수비벽이 가리지 않은 골대 반대편 구석을 노리거나, 옆에 있는 동료에게 패스해 각도를 여는 것이 정석입니다!"
+            },
+            {
+                id: 4,
+                topic: "crisis",
+                minute: "후반 83분",
+                badge: "🛡️ 측면 크로스 길목 차단",
+                title: "상대 7번 윙어가 돌파합니다! 우리 4번 수비수를 이동시켜 길목을 막으세요!",
+                hint: "4번 수비수를 드래그하거나 방향키(↑↓←→)로 움직여 돌진하는 빨간 7번 앞을 가로막으세요!",
+                type: "intercept",
+                ballStart: { x: 12, z: -22 },
+                targetZone: { x: -24, z: -15, r: 7.5, label: "수비 길목 차단" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "df1", num: "4", x: -16, z: -4, controlled: true, aiRole: "stay" },
+                    { id: "df2", num: "5", x: -28, z: 8, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rw", num: "7", x: 10, z: -22, aiRole: "dribble_left_cross" },
+                    { id: "rst", num: "9", x: -22, z: 2, aiRole: "stay" }
+                ],
+                explanation: "측면 윙어에게 크로스 각도를 내주면 문전 앞 공격수에게 실점할 확률이 급상승합니다. 수비수가 먼저 길목을 선점해야 합니다!"
+            },
+            {
+                id: 5,
+                topic: "leadership",
+                minute: "후반 64분",
+                badge: "🤝 믿음의 2대1 월패스",
+                title: "실수로 기죽은 9번 공격수를 골문 앞 노란 구역으로 이동시켜 득점을 선물하세요!",
+                hint: "9번 공격수를 골대 앞 노란 원으로 배치한 뒤, 8번 미드필더의 공을 패스해 골을 넣으세요!",
+                type: "zone_and_score",
+                ballStart: { x: 14, z: -8 },
+                targetZone: { x: 34, z: 6, r: 7.5, label: "득점 찬스 존" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "mf", num: "8", x: 12, z: -8, controlled: true, aiRole: "stay" },
+                    { id: "st", num: "9", x: 16, z: 14, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rdf", num: "4", x: 28, z: -6, aiRole: "patrol_z", startZ: -6 }
+                ],
+                explanation: "실수한 공격수를 교체해 버리기보다 득점 기회를 만들어 주어 자신감을 회복시키는 리더십이 팀을 더 강하게 만듭니다!"
+            },
+            {
+                id: 6,
+                topic: "tactics",
+                minute: "후반 89분",
+                badge: "⚡ 전원 역습 삼각 편대",
+                title: "공격수를 노란 역습 구역으로 전진시켜 3초 만에 결승골을 넣으세요!",
+                hint: "11번 공격수를 페널티 박스 앞 노란 구역으로 옮긴 뒤 빠른 스루패스와 슈팅을 연결하세요!",
+                type: "zone_and_score",
+                ballStart: { x: -4, z: 0 },
+                targetZone: { x: 28, z: -10, r: 7.5, label: "역습 마무리 존" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "cm", num: "6", x: -6, z: 0, controlled: true, aiRole: "stay" },
+                    { id: "lw", num: "11", x: 4, z: -18, aiRole: "stay" },
+                    { id: "rw", num: "7", x: 12, z: 16, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rdf1", num: "2", x: 20, z: 10, aiRole: "patrol_z", startZ: 10 },
+                    { id: "rdf2", num: "5", x: 34, z: 4, aiRole: "patrol_z", startZ: 4 }
+                ],
+                explanation: "상대 수비가 복귀하기 전, 빈 공간으로 빠르게 전진한 공격수에게 원터치 스루패스를 찔러주는 것이 현대 축구 역습의 핵심입니다!"
+            },
+            {
+                id: 7,
+                topic: "crisis",
+                minute: "후반 90+2분",
+                badge: "🧤 골키퍼 스위퍼 전진",
+                title: "상대 공격수 1대1 찬스! 1번 골키퍼를 앞으로 전진시켜 슈팅 각도를 좁히세요!",
+                hint: "1번 골키퍼를 드래그하거나 방향키(→)로 앞으로 움직여 돌진하는 9번 공격수를 막으세요!",
+                type: "intercept",
+                ballStart: { x: 4, z: 0 },
+                targetZone: { x: -30, z: 0, r: 7.5, label: "각도 좁히기" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -45, z: 0, controlled: true, aiRole: "stay" },
+                    { id: "df", num: "4", x: -16, z: 16, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rst", num: "9", x: 2, z: 0, aiRole: "rush_goal" }
+                ],
+                explanation: "1대1 상황에서는 골키퍼가 골라인에 서 있기보다 앞으로 과감히 전진해 공격수의 슈팅 각도를 좁히는 것이 선방 확률을 높입니다!"
+            },
+            {
+                id: 8,
+                topic: "leadership",
+                minute: "전반 44분",
+                badge: "📣 캡틴과 팀워크 연결",
+                title: "주장(10번)의 패스를 받아 9번 공격수가 골을 넣을 수 있도록 위치를 잡으세요!",
+                hint: "9번 공격수를 노란 구역으로 이동시킨 뒤, 10번 주장의 패스를 연결해 득점하세요!",
+                type: "zone_and_score",
+                ballStart: { x: 10, z: 12 },
+                targetZone: { x: 30, z: -6, r: 7.5, label: "연계 득점 위치" },
+                bluePlayers: [
+                    { id: "gk", num: "1", x: -44, z: 0, aiRole: "gk" },
+                    { id: "cap", num: "10", x: 8, z: 12, controlled: true, aiRole: "stay" },
+                    { id: "st", num: "9", x: 16, z: -18, aiRole: "stay" }
+                ],
+                redPlayers: [
+                    { id: "rgk", num: "1", x: 46, z: 0, aiRole: "gk" },
+                    { id: "rdf1", num: "4", x: 24, z: 8, aiRole: "patrol_z", startZ: 8 },
+                    { id: "rdf2", num: "5", x: 32, z: -14, aiRole: "patrol_z", startZ: -14 }
+                ],
+                explanation: "경기장 안에서 소통이 끊겼을 때는 주장을 중심으로 삼각 패스 구도를 만들어 주면 팀 전체의 리듬이 다시 살아납니다!"
+            }
+        ];
+
+        // ==========================================
+        // 2. 전역 상태 및 Three.js 3D 변수
+        // ==========================================
+        let gameState = {
+            topic: 'all',
+            feedbackMode: 'detail',
+            difficulty: 'easy',
+            missions: [],
+            currentIndex: 0,
+            score: 0,
+            ourGoals: 0,
+            oppGoals: 0,
+            correctCount: 0,
+            wrongAnswers: [],
+            timeLeft: 0,
+            timerInterval: null,
+            missionResolved: false,
+            zoneCompleted: false,
+            boardTool: 'move', // 'move' | 'arrow' | 'cone'
+            cameraViewIndex: 0 // 0: 중계 3D뷰, 1: 전술 탑뷰, 2: 벤치 1인칭뷰
+        };
+
+        let cameraStream = null;
+        let audioCtx = null;
+
+        // Three.js 핵심 객체
+        let scene, camera, renderer, raycaster, groundPlane;
+        let blueMeshes = [];
+        let redMeshes = [];
+        let ballMesh, ballShadowMesh, targetZoneMesh;
+        let tacticalArrowGroup, coneGroup, particleGroup;
+
+        // 물리 & 전술 보드 데이터
+        const sim = {
+            ball: { x: 0, z: 0, vx: 0, vz: 0 },
+            blue: [],
+            red: [],
+            targetZone: null,
+            draggingPlayer: null,
+            aimStart: null,
+            aimCurrent: null,
+            drawnPaths: [], // { from: {x,z}, to: {x,z}, playerRef }
+            cones: [],
+            particles: [],
+            keys: { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false },
+            tick: 0,
+            isPlayingTactic: false,
+            teamMentality: 'balance', // 'attack' | 'balance' | 'defend'
+            shoutTimeout: null
+        };
+
+        // ==========================================
+        // 3. 효과음 & 리얼 감독 터치라인 샤우팅 음성 ("야르~!" / "오 노~" / 상황별 감독 말투)
+        // ==========================================
+        function shoutAsCoach(subtitle, speechText, mood = 'normal') {
+            // 1) 화면 하단 감독 말풍선 자막 표시
+            const banner = document.getElementById('coach-shout-banner');
+            const textEl = document.getElementById('coach-shout-text');
+            if (banner && textEl) {
+                textEl.textContent = `"${subtitle}"`;
+                banner.classList.remove('hidden');
+                clearTimeout(sim.shoutTimeout);
+                sim.shoutTimeout = setTimeout(() => {
+                    banner.classList.add('hidden');
+                }, 2600);
+            }
+
+            // 2) 사람 목소리(Web Speech API) 출력
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance(speechText || subtitle);
+                    utter.lang = 'ko-KR';
+                    utter.volume = 1.0;
+
+                    const voices = window.speechSynthesis.getVoices();
+                    const koVoice = voices.find(v => v.lang.includes('ko') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Yuna') || v.name.includes('Heami')))
+                                 || voices.find(v => v.lang.includes('ko'));
+                    if (koVoice) utter.voice = koVoice;
+
+                    if (mood === 'goal') {
+                        utter.pitch = 1.38;
+                        utter.rate = 0.95;
+                    } else if (mood === 'miss') {
+                        utter.pitch = 0.76;
+                        utter.rate = 0.85;
+                    } else if (mood === 'urgent') {
+                        utter.pitch = 1.18;
+                        utter.rate = 1.12;
+                    } else {
+                        utter.pitch = 1.12;
+                        utter.rate = 1.05;
+                    }
+                    window.speechSynthesis.speak(utter);
+                }
+            } catch (e) {}
+        }
+
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+        }
+
+        function playSound(type) {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+
+                if (type === 'kick') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.exponentialRampToValueAtTime(70, now + 0.12);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                    osc.start(now);
+                    osc.stop(now + 0.12);
+                } else if (type === 'zone') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(780, now + 0.15);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+                } else if (type === 'goal') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.1);
+                    osc.frequency.setValueAtTime(783.99, now + 0.2);
+                    osc.frequency.setValueAtTime(1046.50, now + 0.3);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.55);
+                    osc.start(now);
+                    osc.stop(now + 0.55);
+                    shoutAsCoach("야르~!! 완벽한 전술이야! 골인!!", "야르~! 완벽한 전술이야! 골인!", "goal");
+                } else if (type === 'miss') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(200, now);
+                    osc.frequency.linearRampToValueAtTime(120, now + 0.35);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                    shoutAsCoach("오 노~ 아쉬워! 수비 간격 다시 잡아!", "오 노~ 아쉬워! 수비 간격 다시 잡아!", "miss");
+                }
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 4. 전면 카메라 제어 (playsinline, muted)
+        // ==========================================
+        async function toggleCamera() {
+            const container = document.getElementById('camera-container');
+            const video = document.getElementById('coach-cam');
+            const btnText = document.getElementById('cam-btn-text');
+
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(t => t.stop());
+                cameraStream = null;
+                video.srcObject = null;
+                container.classList.add('hidden');
+                btnText.textContent = "감독 캠 켜기";
+            } else {
+                try {
+                    cameraStream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: "user" },
+                        audio: false
+                    });
+                    video.srcObject = cameraStream;
+                    container.classList.remove('hidden');
+                    btnText.textContent = "감독 캠 끄기";
+                } catch (err) {
+                    showTempToast("카메라를 켤 수 없습니다. 브라우저 카메라 권한을 확인해 주세요!");
+                }
+            }
+        }
+
+        function showTempToast(msg) {
+            const toast = document.createElement('div');
+            toast.className = "fixed bottom-5 left-1/2 transform -translate-x-1/2 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl font-bold z-50 animate-pop text-center text-sm sm:text-base";
+            toast.textContent = msg;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 2500);
+        }
+
+        // ==========================================
+        // 5. Three.js 3D 스타디움 초기화 및 모델 생성
+        // ==========================================
+        function initThreeStadium() {
+            if (scene) return;
+            const canvas = document.getElementById('three-canvas');
+            const wrapper = document.getElementById('stadium-wrapper');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0f172a);
+            scene.fog = new THREE.Fog(0x0f172a, 110, 210);
+
+            const w = wrapper.clientWidth || 800;
+            const h = wrapper.clientHeight || 450;
+            camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 400);
+            updateCameraPosition();
+
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            // 조명 설정 (스타디움 서치라이트)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+            dirLight.position.set(25, 65, 35);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 10;
+            dirLight.shadow.camera.far = 160;
+            const d = 60;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            // 3D 잔디 구장 바닥 (가로 104, 세로 68)
+            createPitch3D();
+
+            // 양쪽 3D 골대 생성
+            createGoal3D(-48, 0x3b82f6); // 왼쪽 우리 골대
+            createGoal3D(48, 0xf43f5e);  // 오른쪽 상대 골대
+
+            // 3D 축구공 생성
+            const ballGeo = new THREE.SphereGeometry(1.15, 24, 24);
+            const ballMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+            ballMesh = new THREE.Mesh(ballGeo, ballMat);
+            ballMesh.position.y = 1.15;
+            ballMesh.castShadow = true;
+            scene.add(ballMesh);
+
+            // 목표 전술 구역 3D 링
+            const zoneGeo = new THREE.RingGeometry(0.1, 7.5, 36);
+            zoneGeo.rotateX(-Math.PI / 2);
+            const zoneMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+            targetZoneMesh = new THREE.Mesh(zoneGeo, zoneMat);
+            targetZoneMesh.position.y = 0.08;
+            targetZoneMesh.visible = false;
+            scene.add(targetZoneMesh);
+
+            tacticalArrowGroup = new THREE.Group();
+            scene.add(tacticalArrowGroup);
+
+            coneGroup = new THREE.Group();
+            scene.add(coneGroup);
+
+            particleGroup = new THREE.Group();
+            scene.add(particleGroup);
+
+            // 마우스/터치 레이캐스팅용 평면
+            raycaster = new THREE.Raycaster();
+            groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+            bind3DPointerEvents(canvas);
+        }
+
+        function createPitch3D() {
+            // 잔디 줄무늬 캔버스 텍스처 생성
+            const texCanvas = document.createElement('canvas');
+            texCanvas.width = 1024;
+            texCanvas.height = 512;
+            const tctx = texCanvas.getContext('2d');
+
+            // 잔디 스트라이프
+            const stripes = 12;
+            const sw = texCanvas.width / stripes;
+            for (let i = 0; i < stripes; i++) {
+                tctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#16a34a';
+                tctx.fillRect(i * sw, 0, sw + 1, texCanvas.height);
+            }
+
+            // 흰색 경기장 라인
+            tctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            tctx.lineWidth = 6;
+            const padX = 40, padY = 26;
+            const fw = texCanvas.width - padX * 2;
+            const fh = texCanvas.height - padY * 2;
+            tctx.strokeRect(padX, padY, fw, fh);
+
+            // 중앙선 & 센터 서클
+            tctx.beginPath();
+            tctx.moveTo(texCanvas.width / 2, padY);
+            tctx.lineTo(texCanvas.width / 2, texCanvas.height - padY);
+            tctx.stroke();
+
+            tctx.beginPath();
+            tctx.arc(texCanvas.width / 2, texCanvas.height / 2, 72, 0, Math.PI * 2);
+            tctx.stroke();
+
+            // 페널티 박스
+            tctx.strokeRect(padX, texCanvas.height * 0.24, 130, texCanvas.height * 0.52);
+            tctx.strokeRect(texCanvas.width - padX - 130, texCanvas.height * 0.24, 130, texCanvas.height * 0.52);
+
+            const grassTex = new THREE.CanvasTexture(texCanvas);
+            const pitchGeo = new THREE.BoxGeometry(106, 1.5, 70);
+            const pitchMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.85 });
+            const pitch = new THREE.Mesh(pitchGeo, pitchMat);
+            pitch.position.y = -0.75;
+            pitch.receiveShadow = true;
+            scene.add(pitch);
+
+            // 관중석 스탠드 테두리
+            const rimGeo = new THREE.BoxGeometry(114, 2.2, 78);
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+            const rim = new THREE.Mesh(rimGeo, rimMat);
+            rim.position.y = -1.2;
+            scene.add(rim);
+        }
+
+        function createGoal3D(xPos, netColor) {
+            const group = new THREE.Group();
+            const postMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+
+            // 골포스트 좌/우 및 크로스바 (골 폭 Z: -8.5 ~ +8.5, 높이 Y: 5.5)
+            const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 5.5, 12), postMat);
+            leftPost.position.set(xPos, 2.75, -8.5);
+            group.add(leftPost);
+
+            const rightPost = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 5.5, 12), postMat);
+            rightPost.position.set(xPos, 2.75, 8.5);
+            group.add(rightPost);
+
+            const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 17.4, 12), postMat);
+            crossBar.rotation.x = Math.PI / 2;
+            crossBar.position.set(xPos, 5.5, 0);
+            group.add(crossBar);
+
+            // 반투명 골망 박스
+            const dir = xPos < 0 ? -1 : 1;
+            const netGeo = new THREE.BoxGeometry(3.2, 5.4, 17);
+            const netMat = new THREE.MeshBasicMaterial({ color: netColor, transparent: true, opacity: 0.25, wireframe: false });
+            const netBox = new THREE.Mesh(netGeo, netMat);
+            netBox.position.set(xPos + dir * 1.6, 2.7, 0);
+            group.add(netBox);
+
+            const wireMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.45 });
+            const netWire = new THREE.Mesh(netGeo, wireMat);
+            netWire.position.copy(netBox.position);
+            group.add(netWire);
+
+            scene.add(group);
+        }
+
+        // 등번호 텍스처가 입혀진 3D 선수 피규어 생성
+        function createPlayerMesh3D(playerData, isBlue) {
+            const group = new THREE.Group();
+
+            // 원통형 몸통 + 구형 머리 (전술 보드 3D 피규어 스타일)
+            const bodyColor = isBlue ? (playerData.tired ? 0x60a5fa : 0x2563eb) : 0xe11d48;
+            const bodyGeo = new THREE.CylinderGeometry(1.35, 1.65, 3.2, 20);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.35 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 1.6;
+            body.castShadow = true;
+            group.add(body);
+
+            const headGeo = new THREE.SphereGeometry(1.1, 20, 20);
+            const headMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.4 });
+            const head = new THREE.Mesh(headGeo, headMat);
+            head.position.y = 4.0;
+            head.castShadow = true;
+            group.add(head);
+
+            // 등번호 뱃지 스프라이트
+            const badgeCanvas = document.createElement('canvas');
+            badgeCanvas.width = 128;
+            badgeCanvas.height = 128;
+            const bctx = badgeCanvas.getContext('2d');
+            bctx.fillStyle = isBlue ? '#1d4ed8' : '#be123c';
+            bctx.beginPath();
+            bctx.arc(64, 64, 54, 0, Math.PI * 2);
+            bctx.fill();
+            bctx.lineWidth = 8;
+            bctx.strokeStyle = '#ffffff';
+            bctx.stroke();
+            bctx.fillStyle = '#ffffff';
+            bctx.font = '900 56px sans-serif';
+            bctx.textAlign = 'center';
+            bctx.textBaseline = 'middle';
+            bctx.fillText(playerData.num, 64, 68);
+
+            const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+            const spriteMat = new THREE.SpriteMaterial({ map: badgeTex });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.position.y = 6.3;
+            sprite.scale.set(3.2, 3.2, 1);
+            group.add(sprite);
+
+            // 조종 중인 선수 하단 발광 링
+            const ringGeo = new THREE.RingGeometry(1.9, 2.5, 28);
+            ringGeo.rotateX(-Math.PI / 2);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.y = 0.06;
+            ring.name = "controlRing";
+            ring.visible = !!playerData.controlled;
+            group.add(ring);
+
+            group.position.set(playerData.x, 0, playerData.z);
+            group.userData = { playerData, isBlue };
+            scene.add(group);
+            return group;
+        }
+
+        // ==========================================
+        // 6. 카메라 시점 전환 & 툴바 기능 (TacticsBoard / Total Football 스타일)
+        // ==========================================
+        function updateCameraPosition() {
+            if (!camera) return;
+            const label = document.getElementById('camera-view-label');
+            if (gameState.cameraViewIndex === 0) {
+                // 중계 3D뷰 (비스듬한 입체 스타디움 뷰)
+                camera.position.set(0, 56, 62);
+                camera.lookAt(0, 0, 2);
+                if (label) label.textContent = "중계 3D뷰";
+            } else if (gameState.cameraViewIndex === 1) {
+                // 전술 보드 탑뷰 (Tactical Board Online 스타일 위에서 내려다보기)
+                camera.position.set(0, 86, 4);
+                camera.lookAt(0, 0, 0);
+                if (label) label.textContent = "전술 탑뷰";
+            } else {
+                // 감독 벤치 사이드뷰
+                camera.position.set(-22, 26, 52);
+                camera.lookAt(12, 0, 0);
+                if (label) label.textContent = "감독 벤치뷰";
+            }
+        }
+
+        function cycleCameraView() {
+            gameState.cameraViewIndex = (gameState.cameraViewIndex + 1) % 3;
+            updateCameraPosition();
+        }
+
+        function setBoardTool(tool) {
+            gameState.boardTool = tool;
+            ['move', 'arrow', 'cone'].forEach(t => {
+                const btn = document.getElementById(`tool-${t}`);
+                if (t === tool) {
+                    btn.className = "bg-green-600 text-white font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-md border-2 border-white cursor-pointer";
+                } else {
+                    btn.className = "bg-white/95 text-slate-800 font-black px-3 py-1.5 rounded-xl text-xs sm:text-sm shadow-md border-2 border-slate-300 cursor-pointer";
+                }
+            });
+            const names = {
+                move: "✋ 직접 지시 모드: 선수를 끌어 달리기 지시를 내리거나 공 가진 선수를 당겨 슈팅하세요!",
+                arrow: "✏️ 연계 작전 모드: 여러 선수의 침투·패스 화살표를 그린 뒤 [▶️ 그린 작전 실행!]을 누르세요!",
+                cone: "⚠️ 전술 마커 모드: 경기장 원하는 위치에 훈련 콘을 세워 위치를 표시하세요!"
+            };
+            showTempToast(names[tool]);
+        }
+
+        // 실시간 팀 전술 명령 (벤치에서 감독이 외치면 선수들이 실제로 반응!)
+        function commandTeamTactic(cmd) {
+            if (gameState.missionResolved) return;
+            sim.teamMentality = cmd;
+
+            if (cmd === 'attack') {
+                shoutAsCoach("라인 올려! 전원 전진 압박! 숨 쉴 틈 주지 마!", "라인 올려! 전원 전진 압박!", "urgent");
+                sim.blue.forEach(p => {
+                    if (p.aiRole !== 'gk') {
+                        p.runTarget = { x: Math.min(42, p.x + 14), z: p.z * 0.85 };
+                    }
+                });
+            } else if (cmd === 'through') {
+                shoutAsCoach("뒷공간 침투! 지금 찔러줘! 스루패스!", "뒷공간 침투! 지금 찔러줘!", "urgent");
+                // 가장 앞선 공격수에게 침투 목표 부여 후 공 가진 선수가 스루패스!
+                const attackers = sim.blue.filter(p => p.aiRole !== 'gk').sort((a, b) => b.x - a.x);
+                const runner = attackers[0];
+                if (runner) {
+                    runner.runTarget = { x: Math.min(40, runner.x + 12), z: runner.z };
+                }
+                const holder = sim.blue.find(p => dist3D(p, sim.ball) < 8.5);
+                if (holder && runner && holder !== runner) {
+                    const leadX = Math.min(42, runner.x + 8);
+                    const angle = Math.atan2(runner.z - sim.ball.z, leadX - sim.ball.x);
+                    sim.ball.vx = Math.cos(angle) * 1.4;
+                    sim.ball.vz = Math.sin(angle) * 1.4;
+                    playSound('kick');
+                    spawnParticles3D(sim.ball.x, sim.ball.z, 0xfef08a, 10);
+                }
+            } else if (cmd === 'defend') {
+                shoutAsCoach("전원 수비 복귀! 길목 막아! 크로스 허용하지 마!", "전원 수비 복귀! 길목 막아!", "urgent");
+                sim.blue.forEach(p => {
+                    if (p.aiRole !== 'gk') {
+                        p.runTarget = { x: Math.max(-36, p.x - 15), z: p.z * 0.7 };
+                    }
+                });
+            } else if (cmd === 'cheer') {
+                shoutAsCoach("할 수 있어! 고개 들어! 자신 있게 플레이해!", "할 수 있어! 고개 들어! 자신 있게 플레이해!", "normal");
+                sim.blue.forEach(p => {
+                    spawnParticles3D(p.x, p.z, 0x34d399, 6);
+                });
+            }
+        }
+
+        function applyFormation(type) {
+            if (gameState.missionResolved) return;
+            const fieldPlayers = sim.blue.filter(p => p.aiRole !== 'gk');
+            const coords433 = [
+                { x: -22, z: -16 }, { x: -22, z: 16 }, { x: -4, z: 0 }, { x: 18, z: -18 }, { x: 20, z: 16 }
+            ];
+            const coords442 = [
+                { x: -24, z: -14 }, { x: -24, z: 14 }, { x: 2, z: -12 }, { x: 2, z: 12 }, { x: 22, z: -6 }
+            ];
+            const set = type === '433' ? coords433 : coords442;
+            fieldPlayers.forEach((p, i) => {
+                if (set[i]) {
+                    p.runTarget = { x: set[i].x, z: set[i].z };
+                }
+            });
+            const fName = type === '433' ? "포 쓰리 쓰리" : "포 포 투";
+            shoutAsCoach(`포메이션 변경! ${type.split('').join('-')} 대형으로 자리 잡아!`, `포메이션 변경! ${fName} 대형으로 자리 잡아!`, "normal");
+        }
+
+        // 그려진 전술 화살표 동선대로 선수 이동 + 패스/슈팅 애니메이션 실행!
+        function playTacticalAnimation() {
+            if (gameState.missionResolved) return;
+            if (sim.drawnPaths.length === 0) {
+                triggerQuickAction();
+                return;
+            }
+
+            shoutAsCoach("작전 개시! 약속된 플레이 그대로 움직여!", "작전 개시! 약속된 플레이 그대로 움직여!", "urgent");
+            sim.isPlayingTactic = true;
+
+            sim.drawnPaths.forEach((path, idx) => {
+                setTimeout(() => {
+                    if (gameState.missionResolved) return;
+                    const p = path.playerRef;
+                    if (p) {
+                        if (dist3D(p, sim.ball) < 7.5) {
+                            const angle = Math.atan2(path.to.z - sim.ball.z, path.to.x - sim.ball.x);
+                            sim.ball.vx = Math.cos(angle) * 1.48;
+                            sim.ball.vz = Math.sin(angle) * 1.48;
+                            playSound('kick');
+                        } else {
+                            // 순간이동이 아니라 실제로 목표 지점까지 전력 질주(runTarget)하게 만듦!
+                            p.runTarget = { x: path.to.x, z: path.to.z };
+                        }
+                    }
+                }, idx * 450);
+            });
+
+            setTimeout(() => {
+                sim.isPlayingTactic = false;
+            }, sim.drawnPaths.length * 450 + 300);
+        }
+
+        // ==========================================
+        // 7. 3D 캔버스 마우스 / 터치 레이캐스팅 상호작용
+        // ==========================================
+        function getGroundIntersect(clientX, clientY) {
+            const canvas = document.getElementById('three-canvas');
+            const rect = canvas.getBoundingClientRect();
+            const mouse = new THREE.Vector2(
+                ((clientX - rect.left) / rect.width) * 2 - 1,
+                -((clientY - rect.top) / rect.height) * 2 + 1
+            );
+            raycaster.setFromCamera(mouse, camera);
+            const hit = new THREE.Vector3();
+            raycaster.ray.intersectPlane(groundPlane, hit);
+            return {
+                x: Math.max(-47, Math.min(47, hit.x)),
+                z: Math.max(-31, Math.min(31, hit.z))
+            };
+        }
+
+        function dist3D(a, b) {
+            return Math.hypot(a.x - b.x, a.z - b.z);
+        }
+
+        function bind3DPointerEvents(canvas) {
+            canvas.addEventListener('pointerdown', (e) => {
+                if (gameState.missionResolved) return;
+                const pt = getGroundIntersect(e.clientX, e.clientY);
+
+                // 콘 배치 도구 선택 시
+                if (gameState.boardTool === 'cone') {
+                    addCone3D(pt.x, pt.z);
+                    return;
+                }
+
+                // 가장 가까운 파란 선수 선택
+                let closest = null;
+                let minD = 7.5;
+                sim.blue.forEach(p => {
+                    const d = dist3D(pt, p);
+                    if (d < minD) {
+                        minD = d;
+                        closest = p;
+                    }
+                });
+
+                if (closest) {
+                    sim.blue.forEach(p => p.controlled = false);
+                    closest.controlled = true;
+
+                    if (gameState.boardTool === 'arrow') {
+                        // 전술 동선 화살표 그리기 시작
+                        sim.aimStart = { x: closest.x, z: closest.z, playerRef: closest };
+                        sim.aimCurrent = { ...pt };
+                    } else {
+                        // 공을 가진 선수면 슈팅/패스 조준, 아니면 선수를 3D 필드 위로 드래그 이동
+                        if (dist3D(closest, sim.ball) < 6.5 && Math.hypot(sim.ball.vx, sim.ball.vz) < 0.35) {
+                            sim.aimStart = { x: closest.x, z: closest.z, playerRef: closest };
+                            sim.aimCurrent = { ...pt };
+                        } else {
+                            sim.draggingPlayer = closest;
+                        }
+                    }
+                }
+            });
+
+            canvas.addEventListener('pointermove', (e) => {
+                if (gameState.missionResolved) return;
+                const pt = getGroundIntersect(e.clientX, e.clientY);
+
+                if (sim.aimStart) {
+                    sim.aimCurrent = pt;
+                    renderTacticalArrows();
+                } else if (sim.draggingPlayer) {
+                    // 드래그하는 방향으로 이동 목표(runTarget) 설정 + 실시간 추종
+                    sim.draggingPlayer.runTarget = { x: pt.x, z: pt.z };
+                    sim.aimStart = { x: sim.draggingPlayer.x, z: sim.draggingPlayer.z, playerRef: sim.draggingPlayer };
+                    sim.aimCurrent = { x: pt.x, z: pt.z };
+                    renderTacticalArrows();
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                if (sim.draggingPlayer && sim.aimCurrent) {
+                    const p = sim.draggingPlayer;
+                    p.runTarget = { x: sim.aimCurrent.x, z: sim.aimCurrent.z };
+                    const shouts = [
+                        `${p.num}번! 거기로 뛰어! 공간 열어!`,
+                        `${p.num}번! 빨리 자리 잡아!`,
+                        `좋아 ${p.num}번! 그대로 침투해!`
+                    ];
+                    const msg = shouts[Math.floor(Math.random() * shouts.length)];
+                    shoutAsCoach(msg, msg, "urgent");
+                    spawnParticles3D(p.runTarget.x, p.runTarget.z, 0x60a5fa, 8);
+                } else if (sim.aimStart && sim.aimCurrent) {
+                    const dx = sim.aimCurrent.x - sim.aimStart.x;
+                    const dz = sim.aimCurrent.z - sim.aimStart.z;
+                    const power = Math.hypot(dx, dz);
+
+                    if (power > 2.5) {
+                        if (gameState.boardTool === 'arrow') {
+                            sim.drawnPaths.push({
+                                from: { x: sim.aimStart.x, z: sim.aimStart.z },
+                                to: { x: sim.aimCurrent.x, z: sim.aimCurrent.z },
+                                playerRef: sim.aimStart.playerRef
+                            });
+                            showTempToast("✏️ 전술 화살표 추가! [▶️ 그린 작전 실행!]을 눌러보세요!");
+                        } else {
+                            // 즉시 패스 / 슈팅 발사!
+                            const speed = Math.min(1.85, Math.max(0.85, power * 0.065));
+                            const angle = Math.atan2(dz, dx);
+                            sim.ball.vx = Math.cos(angle) * speed;
+                            sim.ball.vz = Math.sin(angle) * speed;
+                            playSound('kick');
+                            spawnParticles3D(sim.ball.x, sim.ball.z, 0xffffff, 10);
+
+                            if (sim.aimCurrent.x > 36) {
+                                shoutAsCoach("때려!! 과감하게 슛!!", "때려! 과감하게 슛!", "urgent");
+                            } else {
+                                shoutAsCoach("나이스 패스! 연결해!", "나이스 패스! 연결해!", "normal");
+                            }
+                        }
+                    }
+                }
+                sim.aimStart = null;
+                sim.aimCurrent = null;
+                sim.draggingPlayer = null;
+                renderTacticalArrows();
+            });
+        }
+
+        function addCone3D(x, z) {
+            const geo = new THREE.ConeGeometry(1.1, 2.4, 16);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+            const cone = new THREE.Mesh(geo, mat);
+            cone.position.set(x, 1.2, z);
+            cone.castShadow = true;
+            coneGroup.add(cone);
+            playSound('zone');
+        }
+
+        function renderTacticalArrows() {
+            while (tacticalArrowGroup.children.length > 0) {
+                tacticalArrowGroup.remove(tacticalArrowGroup.children[0]);
+            }
+
+            const allArrows = [...sim.drawnPaths];
+            if (sim.aimStart && sim.aimCurrent) {
+                allArrows.push({ from: sim.aimStart, to: sim.aimCurrent });
+            }
+
+            allArrows.forEach(arr => {
+                const startVec = new THREE.Vector3(arr.from.x, 0.35, arr.from.z);
+                const endVec = new THREE.Vector3(arr.to.x, 0.35, arr.to.z);
+                const dir = new THREE.Vector3().subVectors(endVec, startVec);
+                const len = dir.length();
+                if (len < 1) return;
+
+                const arrowHelper = new THREE.ArrowHelper(dir.normalize(), startVec, len, 0xfef08a, 3.2, 2.2);
+                tacticalArrowGroup.add(arrowHelper);
+            });
+        }
+
+        // ==========================================
+        // 8. 키보드 방향키 & 하단 대형 터치 패드 제어
+        // ==========================================
+        window.addEventListener('keydown', (e) => {
+            if (document.getElementById('game-screen').classList.contains('hidden')) return;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault();
+                sim.keys[e.key] = true;
+                highlightPadButton(e.key, true);
+            } else if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                triggerQuickAction();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                sim.keys[e.key] = false;
+                highlightPadButton(e.key, false);
+            }
+        });
+
+        function setVirtualKey(key, isDown) {
+            sim.keys[key] = isDown;
+            highlightPadButton(key, isDown);
+        }
+
+        function highlightPadButton(key, active) {
+            const map = { ArrowUp: 'pad-up', ArrowDown: 'pad-down', ArrowLeft: 'pad-left', ArrowRight: 'pad-right' };
+            const el = document.getElementById(map[key]);
+            if (el) {
+                if (active) el.classList.add('active-key');
+                else el.classList.remove('active-key');
+            }
+        }
+
+        function triggerQuickAction() {
+            if (gameState.missionResolved) return;
+            const holder = sim.blue.find(p => dist3D(p, sim.ball) < 7.5);
+            if (!holder) {
+                showTempToast("공을 가진 파란 선수 가까이 이동한 뒤 눌러주세요!");
+                return;
+            }
+
+            // 앞쪽에 더 유리한 동료가 있으면 패스, 아니면 상대 골대(x=48)로 슈팅!
+            const teammate = sim.blue.find(p => p !== holder && p.x > holder.x + 6 && p.aiRole !== 'gk');
+            let target = { x: 48, z: 0 };
+            let isShot = true;
+            if (teammate && holder.x < 24) {
+                target = { x: teammate.x, z: teammate.z };
+                isShot = false;
+            }
+
+            const angle = Math.atan2(target.z - sim.ball.z, target.x - sim.ball.x);
+            sim.ball.vx = Math.cos(angle) * 1.48;
+            sim.ball.vz = Math.sin(angle) * 1.48;
+            playSound('kick');
+            spawnParticles3D(sim.ball.x, sim.ball.z, 0xfef08a, 12);
+
+            if (isShot) {
+                shoutAsCoach("지금이야! 골문 보고 슛!!", "지금이야! 골문 보고 슛!", "urgent");
+            } else {
+                shoutAsCoach(`${teammate.num}번에게 패스! 움직여!`, `${teammate.num}번에게 패스! 움직여!`, "normal");
+            }
+        }
+
+        // ==========================================
+        // 9. 게임 시작 & 3D 미션 로딩 & 물리 시뮬레이션 루프
+        // ==========================================
+        function startGame() {
+            gameState.topic = document.querySelector('input[name="topic"]:checked').value;
+            gameState.feedbackMode = document.querySelector('input[name="feedback"]:checked').value;
+            gameState.difficulty = document.querySelector('input[name="difficulty"]:checked').value;
+
+            let filtered = gameState.topic === 'all'
+                ? [...MISSIONS_3D]
+                : MISSIONS_3D.filter(m => m.topic === gameState.topic);
+
+            const countMap = { easy: 5, normal: 6, hard: 8 };
+            const needed = countMap[gameState.difficulty];
+            while (filtered.length < needed) {
+                filtered = filtered.concat([...MISSIONS_3D]);
+            }
+            gameState.missions = filtered.sort(() => Math.random() - 0.5).slice(0, needed);
+
+            gameState.currentIndex = 0;
+            gameState.score = 0;
+            gameState.ourGoals = 0;
+            gameState.oppGoals = 0;
+            gameState.correctCount = 0;
+            gameState.wrongAnswers = [];
+
+            document.getElementById('our-goals').textContent = "0";
+            document.getElementById('opp-goals').textContent = "0";
+            document.getElementById('score-display').textContent = "0";
+
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            document.getElementById('game-screen').classList.add('flex');
+
+            initThreeStadium();
+            onWindowResize();
+            loadMission();
+        }
+
+        function resetCurrentSituation() {
+            if (gameState.missionResolved) return;
+            const m = gameState.missions[gameState.currentIndex];
+            rebuildSceneEntities(m);
+            showTempToast("🔄 현재 전술 상황이 초기화되었습니다!");
+        }
+
+        function rebuildSceneEntities(m) {
+            blueMeshes.forEach(mesh => scene.remove(mesh));
+            redMeshes.forEach(mesh => scene.remove(mesh));
+            blueMeshes = [];
+            redMeshes = [];
+
+            while (tacticalArrowGroup.children.length > 0) {
+                tacticalArrowGroup.remove(tacticalArrowGroup.children[0]);
+            }
+            while (coneGroup.children.length > 0) {
+                coneGroup.remove(coneGroup.children[0]);
+            }
+
+            sim.ball = { x: m.ballStart.x, z: m.ballStart.z, vx: 0, vz: 0 };
+            sim.blue = m.bluePlayers.map(p => ({ ...p, runTarget: null }));
+            sim.red = m.redPlayers.map(p => ({ ...p }));
+            sim.targetZone = m.targetZone ? { ...m.targetZone } : null;
+            sim.drawnPaths = [];
+            sim.draggingPlayer = null;
+            sim.aimStart = null;
+            sim.aimCurrent = null;
+            sim.tick = 0;
+            sim.isPlayingTactic = false;
+            gameState.zoneCompleted = false;
+
+            sim.blue.forEach(p => {
+                blueMeshes.push(createPlayerMesh3D(p, true));
+            });
+            sim.red.forEach(p => {
+                redMeshes.push(createPlayerMesh3D(p, false));
+            });
+
+            if (sim.targetZone) {
+                targetZoneMesh.visible = true;
+                targetZoneMesh.position.set(sim.targetZone.x, 0.08, sim.targetZone.z);
+                targetZoneMesh.material.color.setHex(m.type === 'substitution' ? 0x22c55e : 0xfacc15);
+            } else {
+                targetZoneMesh.visible = false;
+            }
+        }
+
+        function loadMission() {
+            gameState.missionResolved = false;
+            const m = gameState.missions[gameState.currentIndex];
+
+            document.getElementById('progress-badge').textContent = `${gameState.currentIndex + 1} / ${gameState.missions.length}`;
+            document.getElementById('match-minute').textContent = m.minute;
+            document.getElementById('mission-badge').textContent = m.badge;
+            document.getElementById('mission-title').textContent = m.title;
+            document.getElementById('mission-hint').textContent = m.hint;
+
+            rebuildSceneEntities(m);
+            startMissionTimer();
+
+            // 상황 시작 시 감독의 첫 지시 멘트 외치기!
+            const introShout = m.topic === 'crisis'
+                ? "정신 바짝 차려! 위기 상황이야, 자리 잡아!"
+                : (m.topic === 'leadership'
+                    ? "할 수 있어! 서로 믿고 패스 연결하자!"
+                    : "자, 작전 들어간다! 빈 공간으로 침투해!");
+            shoutAsCoach(introShout, introShout, "normal");
+        }
+
+        function startMissionTimer() {
+            clearInterval(gameState.timerInterval);
+            const timerEl = document.getElementById('timer-display');
+
+            if (gameState.difficulty === 'easy') {
+                timerEl.textContent = "무제한";
+                timerEl.className = "bg-slate-800 text-emerald-400 font-black px-3 py-1 rounded-xl text-sm sm:text-lg min-w-[68px] text-center";
+            } else {
+                gameState.timeLeft = gameState.difficulty === 'normal' ? 25 : 15;
+                timerEl.textContent = `${gameState.timeLeft}초`;
+                timerEl.className = "bg-slate-800 text-yellow-300 font-black px-3 py-1 rounded-xl text-sm sm:text-lg min-w-[68px] text-center";
+
+                gameState.timerInterval = setInterval(() => {
+                    if (gameState.missionResolved) return;
+                    gameState.timeLeft--;
+                    timerEl.textContent = `${gameState.timeLeft}초`;
+
+                    if (gameState.timeLeft <= 5) {
+                        timerEl.className = "bg-rose-600 text-white font-black px-3 py-1 rounded-xl text-sm sm:text-lg min-w-[68px] text-center animate-pulse";
+                    }
+                    if (gameState.timeLeft <= 0) {
+                        clearInterval(gameState.timerInterval);
+                        completeMission(false, "작전 지시 시간이 초과되었습니다! ⏱️");
+                    }
+                }, 1000);
+            }
+        }
+
+        function updateSimulation3D() {
+            if (!scene || gameState.missionResolved) return;
+            sim.tick++;
+
+            const m = gameState.missions[gameState.currentIndex];
+
+            // 1) 방향키로 선택된(controlled) 파란 선수 이동
+            const activePlayer = sim.blue.find(p => p.controlled);
+            if (activePlayer) {
+                const spd = activePlayer.tired ? 0.28 : 0.55;
+                let moved = false;
+                if (sim.keys.ArrowUp) { activePlayer.z -= spd; moved = true; }
+                if (sim.keys.ArrowDown) { activePlayer.z += spd; moved = true; }
+                if (sim.keys.ArrowLeft) { activePlayer.x -= spd; moved = true; }
+                if (sim.keys.ArrowRight) { activePlayer.x += spd; moved = true; }
+
+                activePlayer.x = Math.max(-47, Math.min(47, activePlayer.x));
+                activePlayer.z = Math.max(-31, Math.min(31, activePlayer.z));
+
+                if (moved) {
+                    activePlayer.runTarget = null; // 수동 조작 시 자동 달리기 해제
+                    if (dist3D(activePlayer, sim.ball) < 5.0 && Math.hypot(sim.ball.vx, sim.ball.vz) < 0.35) {
+                        sim.ball.x = activePlayer.x + 1.5;
+                        sim.ball.z = activePlayer.z;
+                    }
+                    checkZoneProgress();
+                }
+            }
+
+            // 1-2) 감독의 드래그/작전 지시를 받은 선수들이 실제로 전력 질주(스프린트)하여 이동!
+            sim.blue.forEach(p => {
+                if (p.runTarget) {
+                    const dx = p.runTarget.x - p.x;
+                    const dz = p.runTarget.z - p.z;
+                    const d = Math.hypot(dx, dz);
+                    const runSpd = p.tired ? 0.32 : 0.62;
+                    if (d > 0.8) {
+                        p.x += (dx / d) * runSpd;
+                        p.z += (dz / d) * runSpd;
+                        if (sim.tick % 8 === 0) {
+                            spawnParticles3D(p.x, p.z, 0x93c5fd, 2); // 잔디 발자국 먼지 효과
+                        }
+                        checkZoneProgress();
+                    } else {
+                        p.x = p.runTarget.x;
+                        p.z = p.runTarget.z;
+                        p.runTarget = null;
+                        checkZoneProgress();
+                    }
+                }
+            });
+
+            // 2) 3D 공 물리 이동 & 회전
+            sim.ball.x += sim.ball.vx;
+            sim.ball.z += sim.ball.vz;
+            sim.ball.vx *= 0.972;
+            sim.ball.vz *= 0.972;
+
+            if (sim.ball.z < -31 || sim.ball.z > 31) {
+                sim.ball.vz *= -0.8;
+                sim.ball.z = Math.max(-31, Math.min(31, sim.ball.z));
+            }
+
+            // 3) 우리 팀 선수 패스 트래핑
+            sim.blue.forEach(p => {
+                const bSpd = Math.hypot(sim.ball.vx, sim.ball.vz);
+                if (dist3D(p, sim.ball) < 4.5 && bSpd > 0.15 && bSpd < 1.15 && p !== sim.draggingPlayer && sim.tick % 6 === 0) {
+                    sim.ball.vx *= 0.2;
+                    sim.ball.vz *= 0.2;
+                    sim.blue.forEach(bp => bp.controlled = false);
+                    p.controlled = true;
+                }
+            });
+
+            // 4) 상대 팀 AI 움직임
+            sim.red.forEach((r, idx) => {
+                if (r.aiRole === 'gk') {
+                    const targetZ = Math.max(-7.5, Math.min(7.5, sim.ball.z));
+                    r.z += (targetZ - r.z) * 0.055;
+                } else if (r.aiRole === 'gk_slow') {
+                    const targetZ = Math.max(-7.5, Math.min(7.5, sim.ball.z));
+                    r.z += (targetZ - r.z) * 0.025;
+                } else if (r.aiRole === 'patrol_z') {
+                    r.z = r.startZ + Math.sin(sim.tick * 0.04 + idx) * 5.5;
+                } else if (r.aiRole === 'dribble_left_cross') {
+                    r.x -= 0.18;
+                    sim.ball.x = r.x - 1.5;
+                    sim.ball.z = r.z;
+
+                    const defender = sim.blue.find(b => b.id === 'df1');
+                    if (defender && dist3D(defender, r) < 6.0) {
+                        spawnParticles3D(r.x, r.z, 0x3b82f6, 18);
+                        completeMission(true, "완벽한 수비 길목 차단! 상대 윙어의 크로스를 막아냈습니다!");
+                        return;
+                    }
+                    if (r.x < -36) {
+                        completeMission(false, "상대 윙어에게 측면 크로스를 허용해 실점했습니다!");
+                        return;
+                    }
+                } else if (r.aiRole === 'rush_goal') {
+                    r.x -= 0.20;
+                    sim.ball.x = r.x - 1.5;
+                    sim.ball.z = r.z;
+
+                    const gk = sim.blue.find(b => b.id === 'gk');
+                    if (gk && dist3D(gk, r) < 6.0) {
+                        spawnParticles3D(r.x, r.z, 0x22c55e, 20);
+                        completeMission(true, "슈퍼 세이브! 골키퍼가 각도를 좁혀 1대1 실점을 막아냈습니다!");
+                        return;
+                    }
+                    if (r.x < -41) {
+                        completeMission(false, "골키퍼가 너무 뒤에 머물러 1대1 골을 허용했습니다!");
+                        return;
+                    }
+                }
+
+                // 수비벽/수비수 공 차단 판정
+                if (r.aiRole === 'wall' || r.aiRole === 'patrol_z') {
+                    if (dist3D(r, sim.ball) < 3.2 && Math.hypot(sim.ball.vx, sim.ball.vz) > 0.35) {
+                        sim.ball.vx *= -0.45;
+                        sim.ball.vz += (Math.random() - 0.5) * 0.8;
+                        playSound('kick');
+                        spawnParticles3D(sim.ball.x, sim.ball.z, 0xf43f5e, 10);
+                    }
+                }
+            });
+
+            // 5) 골대 득점 판정 (오른쪽 상대 골대: x >= 46.5, z: -8.5 ~ +8.5)
+            if (sim.ball.x >= 46.5 && Math.abs(sim.ball.z) <= 8.5) {
+                if (m.type === 'zone_and_score' && !gameState.zoneCompleted) {
+                    sim.ball.x = 41;
+                    sim.ball.vx = -0.35;
+                    showTempToast("먼저 파란 선수를 노란색 침투 구역으로 이동시켜 주세요!");
+                    return;
+                }
+                spawnParticles3D(48, sim.ball.z, 0xfacc15, 28);
+                completeMission(true, "환상적인 3D 골인! 감독님의 전술 지시가 득점으로 연결되었습니다!");
+            } else if (sim.ball.x > 49 || sim.ball.x < -49) {
+                sim.ball.x = m.ballStart.x;
+                sim.ball.z = m.ballStart.z;
+                sim.ball.vx = 0;
+                sim.ball.vz = 0;
+                showTempToast("골문을 살짝 빗나갔습니다! 다시 각도를 조준해 보세요!");
+            }
+
+            // 6) 3D 메쉬 위치 동기화
+            blueMeshes.forEach((mesh, idx) => {
+                const p = sim.blue[idx];
+                if (p) {
+                    mesh.position.set(p.x, 0, p.z);
+                    const ring = mesh.getObjectByName("controlRing");
+                    if (ring) ring.visible = !!p.controlled;
+                }
+            });
+            redMeshes.forEach((mesh, idx) => {
+                const r = sim.red[idx];
+                if (r) mesh.position.set(r.x, 0, r.z);
+            });
+
+            if (ballMesh) {
+                ballMesh.position.set(sim.ball.x, 1.15, sim.ball.z);
+                ballMesh.rotation.z -= sim.ball.vx * 0.4;
+                ballMesh.rotation.x += sim.ball.vz * 0.4;
+            }
+
+            if (targetZoneMesh && targetZoneMesh.visible) {
+                const s = 1 + Math.sin(sim.tick * 0.1) * 0.08;
+                targetZoneMesh.scale.set(s, s, 1);
+            }
+
+            // 파티클 업데이트
+            sim.particles.forEach(pt => {
+                pt.mesh.position.x += pt.vx;
+                pt.mesh.position.y += pt.vy;
+                pt.mesh.position.z += pt.vz;
+                pt.life -= 0.03;
+                pt.mesh.scale.setScalar(Math.max(0.01, pt.life));
+            });
+            sim.particles = sim.particles.filter(pt => {
+                if (pt.life <= 0) {
+                    particleGroup.remove(pt.mesh);
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        function checkZoneProgress() {
+            if (!sim.targetZone || gameState.missionResolved) return;
+            const m = gameState.missions[gameState.currentIndex];
+
+            if (m.type === 'substitution') {
+                const tiredPlayer = sim.blue.find(p => p.tired);
+                if (tiredPlayer && dist3D(tiredPlayer, sim.targetZone) < sim.targetZone.r) {
+                    spawnParticles3D(sim.targetZone.x, sim.targetZone.z, 0x22c55e, 24);
+                    completeMission(true, "적중한 선수 교체! 싱싱한 교체 선수가 팀에 활력을 불어넣었습니다!");
+                }
+                return;
+            }
+
+            if (!gameState.zoneCompleted) {
+                const reached = sim.blue.some(p => p.aiRole !== 'gk' && dist3D(p, sim.targetZone) < sim.targetZone.r);
+                if (reached) {
+                    gameState.zoneCompleted = true;
+                    playSound('zone');
+                    targetZoneMesh.material.color.setHex(0x22c55e);
+                    spawnParticles3D(sim.targetZone.x, sim.targetZone.z, 0xfacc15, 16);
+                    showTempToast("✅ 완벽한 위치 선정! 이제 패스를 연결해 골을 터뜨리세요!");
+                }
+            }
+        }
+
+        function spawnParticles3D(x, z, colorHex, count) {
+            const geo = new THREE.SphereGeometry(0.45, 8, 8);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set(x, 1.5, z);
+                particleGroup.add(mesh);
+                const angle = Math.random() * Math.PI * 2;
+                const spd = 0.2 + Math.random() * 0.55;
+                sim.particles.push({
+                    mesh,
+                    vx: Math.cos(angle) * spd,
+                    vy: 0.25 + Math.random() * 0.45,
+                    vz: Math.sin(angle) * spd,
+                    life: 1.0
+                });
+            }
+        }
+
+        function onWindowResize() {
+            if (!renderer || !camera) return;
+            const wrapper = document.getElementById('stadium-wrapper');
+            const w = wrapper.clientWidth;
+            const h = wrapper.clientHeight;
+            if (w > 0 && h > 0) {
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            }
+        }
+        window.addEventListener('resize', onWindowResize);
+
+        function animateLoop() {
+            updateSimulation3D();
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+            requestAnimationFrame(animateLoop);
+        }
+
+        // window.onload 에서 애니메이션 루프 시작
+        window.onload = function () {
+            animateLoop();
+        };
+
+        // ==========================================
+        // 10. 미션 완료 판정 & 결과 리포트
+        // ==========================================
+        function completeMission(isSuccess, customMsg) {
+            if (gameState.missionResolved) return;
+            gameState.missionResolved = true;
+            clearInterval(gameState.timerInterval);
+
+            const m = gameState.missions[gameState.currentIndex];
+
+            if (isSuccess) {
+                playSound('goal');
+                const bonus = gameState.difficulty === 'hard' ? 150 : (gameState.difficulty === 'normal' ? 120 : 100);
+                gameState.score += bonus;
+                gameState.ourGoals++;
+                gameState.correctCount++;
+
+                document.getElementById('our-goals').textContent = gameState.ourGoals;
+                document.getElementById('score-display').textContent = gameState.score;
+
+                showFeedbackModal(true, customMsg, m.explanation);
+            } else {
+                playSound('miss');
+                gameState.oppGoals++;
+                document.getElementById('opp-goals').textContent = gameState.oppGoals;
+
+                gameState.wrongAnswers.push({
+                    minute: m.minute,
+                    title: m.title,
+                    reason: customMsg,
+                    explanation: m.explanation
+                });
+
+                showFeedbackModal(false, customMsg, m.explanation);
+            }
+        }
+
+        function showFeedbackModal(isSuccess, headline, explanation) {
+            if (gameState.feedbackMode === 'fast') {
+                showTempToast(isSuccess ? `⚽ 야르~! ${headline}` : `❌ 오 노~ ${headline}`);
+                setTimeout(() => nextMission(), 1500);
+                return;
+            }
+
+            const modal = document.getElementById('feedback-modal');
+            const icon = document.getElementById('fb-icon');
+            const title = document.getElementById('fb-title');
+            const exp = document.getElementById('fb-explanation');
+
+            if (isSuccess) {
+                icon.textContent = "⚽🎉";
+                title.textContent = "야르~! 작전 대성공!";
+                title.className = "title-font text-3xl sm:text-4xl text-green-600";
+                exp.innerHTML = `<strong class="text-green-700 block mb-1">${headline}</strong>${explanation}`;
+            } else {
+                icon.textContent = "🥅💦";
+                title.textContent = "오 노~ 아쉬운 실점!";
+                title.className = "title-font text-3xl sm:text-4xl text-rose-600";
+                exp.innerHTML = `<strong class="text-rose-600 block mb-1">${headline}</strong>${explanation}`;
+            }
+
+            modal.classList.remove('hidden');
+        }
+
+        function nextMission() {
+            document.getElementById('feedback-modal').classList.add('hidden');
+            gameState.currentIndex++;
+
+            if (gameState.currentIndex < gameState.missions.length) {
+                loadMission();
+            } else {
+                showResultScreen();
+            }
+        }
+
+        function showResultScreen() {
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('flex');
+            document.getElementById('result-screen').classList.remove('hidden');
+
+            const total = gameState.missions.length;
+            const correct = gameState.correctCount;
+            const ratio = correct / total;
+
+            document.getElementById('final-match-score').textContent = `${gameState.ourGoals} : ${gameState.oppGoals}`;
+            document.getElementById('final-score').textContent = gameState.score;
+            document.getElementById('final-correct').textContent = correct;
+            document.getElementById('final-total').textContent = total;
+
+            const trophyEl = document.getElementById('result-trophy');
+            const commentEl = document.getElementById('result-comment');
+
+            if (ratio === 1) {
+                trophyEl.textContent = "🏆👑";
+                commentEl.textContent = "완벽한 3D 전술 지휘! 세계 최고 명장의 탄생입니다!";
+            } else if (gameState.ourGoals > gameState.oppGoals) {
+                trophyEl.textContent = "🥇⚽";
+                commentEl.textContent = "승리했습니다! 훌륭한 포메이션과 공간 지휘 능력이에요!";
+            } else if (gameState.ourGoals === gameState.oppGoals) {
+                trophyEl.textContent = "🥈🤝";
+                commentEl.textContent = "치열한 무승부! 다음엔 승리를 노려볼까요?";
+            } else {
+                trophyEl.textContent = "🌱🔥";
+                commentEl.textContent = "명장은 실전에서 배웁니다! 전술 복습 노트를 확인해 보세요!";
+            }
+
+            const wrongListEl = document.getElementById('wrong-list');
+            wrongListEl.innerHTML = "";
+
+            if (gameState.wrongAnswers.length === 0) {
+                wrongListEl.innerHTML = `
+                    <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-5 text-center text-emerald-800 font-bold text-lg">
+                        🎉 단 한 번의 실수도 없는 완벽한 경기 지휘였습니다!
+                    </div>
+                `;
+            } else {
+                gameState.wrongAnswers.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = "bg-rose-50 border-2 border-rose-200 rounded-2xl p-4 space-y-2";
+                    card.innerHTML = `
+                        <div class="flex items-center gap-2">
+                            <span class="bg-slate-800 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg">${item.minute}</span>
+                            <p class="font-black text-slate-800 text-base sm:text-lg">${item.title}</p>
+                        </div>
+                        <p class="text-rose-600 font-bold text-sm sm:text-base">❌ 결과: ${item.reason}</p>
+                        <p class="text-xs sm:text-sm text-slate-700 bg-white p-2.5 rounded-xl border border-rose-100">💡 ${item.explanation}</p>
+                    `;
+                    wrongListEl.appendChild(card);
+                });
+            }
+        }
+
+        function resetToSetup() {
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
